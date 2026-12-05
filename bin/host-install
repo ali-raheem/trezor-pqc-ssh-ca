@@ -33,7 +33,7 @@ EOT
 
   ssh -t "$h" sh $D/host-remote.sh "$CA_NAME"; rc=$?
 
-  sftp -q -b - "$h" >/dev/null 2>&1 <<EOT
+  timeout 60 sftp -q -o BatchMode=yes -b - "$h" >/dev/null 2>&1 <<EOT
 -rm $D/host-remote.sh
 -rm $D/ca.pub
 -rm $D/hybrid.pub
@@ -42,7 +42,8 @@ EOT
 -rmdir $D
 EOT
   if [ $rc -ne 0 ]; then echo "!!! $h: install FAILED (rc=$rc)"; fail+=("$h"); continue; fi
-  if ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$h" true 2>/dev/null; then
+  relogin() { timeout 30 ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$h" true 2>/dev/null; }
+  if relogin || { sleep 3; relogin; }; then
     echo "    re-login check: ok"
   else
     echo "!!! $h: re-login check FAILED - keep your current session open and investigate"; fail+=("$h")
