@@ -73,7 +73,7 @@ chk "drop-in written" "grep -q TrustedUserCAKeys $S/etc/sshd_config.d/10-$N.conf
 chk "main config untouched" "! grep -q managed $S/etc/sshd_config"
 chk "effective CA algs include mldsa" "eff sshd-netbsd casignaturealgorithms | grep -q ssh-mldsa44-ed25519"
 
-echo "E2. tab-indented Include is recognised"; mkcfg; sed -i "1i \tInclude $S/etc/sshd_config.d/*.conf" "$S/etc/sshd_config"; run sshd-netbsd
+echo "E2. tab-indented Include is recognised"; mkcfg; { printf '\tInclude %s/etc/sshd_config.d/*.conf\n' "$S"; cat "$S/etc/sshd_config"; } > "$S/x"; mv "$S/x" "$S/etc/sshd_config"; run sshd-netbsd
 chk "drop-in used" "grep -q 'config in .*10-$N.conf' $S/out"
 
 echo "F. broken config is rolled back"; mkcfg; echo "BogusOption yes" >> "$S/etc/sshd_config"; cp "$S/etc/sshd_config" "$S/before"; run sshd-pq
