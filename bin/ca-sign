@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Sign an SSH user public key with a Trezor-derived CA. Writes <key>-cert.pub next to it.
+#
+#   ca-sign [-H] [-n principals] [-V validity] [-I key_id] <user_key.pub>
+#
+#   -H  use the post-quantum hybrid CA (ssh-mldsa44-ed25519); hosts need an OpenSSH
+#       build with that algorithm. Default: the Ed25519 CA (works with any OpenSSH).
+#
+# Ed25519 CA: the key never leaves the Trezor (trezor-agent); subject key must be plain
+#   ssh-ed25519 or ecdsa-sha2-nistp256 (libagent can't parse cert blobs for sk-* keys).
+# Hybrid CA: derived on this machine from a Trezor secret, held only in a temporary
+#   ssh-agent for the one signature; any subject key type.
+# Every signature needs a confirmation on the device. Serial and log live in ca/.
+set -euo pipefail
+. "$(dirname "$0")/../lib/common.sh"
+
+hy=0; principals=$DEFAULT_PRINCIPALS; validity=$DEFAULT_VALIDITY; key_id=""
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+while getopts "Hn:V:I:h" o; do
+  case $o in H) hy=1 ;; n) principals=$OPTARG ;; V) validity=$OPTARG ;; I) key_id=$OPTARG ;; *) usage ;; esac
+done
+shift $((OPTIND-1)); [ $# -eq 1 ] || usage
+pub=$1; [ -f "$pub" ] || { echo "no such file: $pub" >&2; exit 1; }
+[ -f "$ED_PUB" ] || { echo "no CA in $CA_DIR - run bin/ca-init first" >&2; exit 1; }
+
+if [ $hy = 1 ]; then
+  CA_USED=$HY_PUB
+  run_ca() { hybrid --expect "$HY_PUB" agent-exec -- "$@"; }
+else
+  CA_USED=$ED_PUB
+  case $(awk '{print $1}' "$pub") in
+    ssh-ed25519|ecdsa-sha2-nistp256) ;;
+    *) echo "Ed25519 CA can only sign ssh-ed25519 / ecdsa-sha2-nistp256 keys (try -H)" >&2; exit 1 ;;
+  esac
+  # catch wrong seed/passphrase/device before asking for a signature
+  d=$(ed_derive); [ -n "$d" ] || { echo "no Trezor found - is it connected and unlocked?" >&2; exit 1; }
+  [ "$d" = "$(awk '{print $1, $2}' "$ED_PUB")" ] || { echo "Trezor derived a DIFFERENT Ed25519 CA key" >&2; exit 2; }
+  run_ca() { trezor-agent -e ed25519 "$ED25519_IDENTITY" -- "$@"; }
+fi
+
+serial=$(cat "$SERIAL_FILE")
+[ -n "$key_id" ] || key_id="$(whoami)@$(hostname)-$(date +%Y%m%d)-$serial"
+echo ">>> Confirm on the Trezor (key_id=$key_id, principals=$principals, validity=$validity)" >&2
+run_ca ssh-keygen -U -s "$CA_USED" -I "$key_id" -n "$principals" -V "$validity" -z "$serial" "$pub"
+
+echo $((serial+1)) > "$SERIAL_FILE"
+printf '%s\tca=%s\tserial=%s\tid=%s\tprincipals=%s\tvalidity=%s\tkey=%s\n' "$(date -Is)" \
+  "$(basename "$CA_USED" .pub)" "$serial" "$key_id" "$principals" "$validity" \
+  "$(ssh-keygen -lf "$pub" | awk '{print $2}')" >> "$LOG"
+ssh-keygen -Lf "${pub%.pub}-cert.pub"

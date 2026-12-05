@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Derive both CA public keys from the Trezor and set up ca/ (serial, log, empty KRL).
+#   ca-init        Ed25519 CA (no device confirmation) + hybrid CA (confirm label on device)
+# Safe to re-run: existing public keys are checked, never silently replaced.
+set -euo pipefail
+. "$(dirname "$0")/../lib/common.sh"
+mkdir -p "$CA_DIR"
+
+put() {  # put <file> <type+key> <comment>
+  if [ -f "$1" ]; then
+    [ "$(awk '{print $1, $2}' "$1")" = "$2" ] || { echo "!!! $1 exists and DIFFERS from what the Trezor derives - not touching it" >&2; exit 2; }
+    echo "unchanged: $1"
+  else
+    echo "$2 $3" > "$1"; echo "created:   $1"
+  fi
+}
+e=$(ed_derive); [ -n "$e" ] || { echo "trezor-agent failed (device connected and unlocked?)" >&2; exit 1; }
+put "$ED_PUB" "$e" "$CA_NAME"
+h=$(hybrid pubkey | awk '{print $1, $2}')
+put "$HY_PUB" "$h" "$CA_NAME-hybrid"
+[ -f "$SERIAL_FILE" ] || echo 1 > "$SERIAL_FILE"
+[ -f "$LOG" ] || : > "$LOG"
+[ -f "$KRL" ] || ssh-keygen -q -k -f "$KRL"
+echo; for f in "$ED_PUB" "$HY_PUB"; do ssh-keygen -lf "$f"; done
+echo; echo "Record these fingerprints with your seed backup, together with the values in $CONF."

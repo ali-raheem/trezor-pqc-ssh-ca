@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Install / update CA trust (+ revocation list) on hosts.
+#
+#   host-install [host ...]        (default: every host in hosts.txt, one per line)
+#
+# Per host (any ~/.ssh/config alias): uploads bin/host-remote.sh and the CA/KRL files with
+# sftp (works whatever the login shell: sh, ksh, csh, nushell...), runs it with
+# `ssh -t host sh ...` (it gets root via sudo/doas/su, so you may be asked for a password),
+# removes the upload, then checks you can still log in non-interactively.
+# See bin/host-remote.sh for exactly what changes. ADDITIVE ONLY.
+set -uo pipefail
+. "$(dirname "$0")/../lib/common.sh"
+D=.trezor-pqc-ssh-ca-install
+if [ $# -gt 0 ]; then hosts=("$@"); else mapfile -t hosts < <(grep -v '^\s*#' "$HERE/hosts.txt" | grep .); fi
+
+fail=()
+for h in "${hosts[@]}"; do
+  echo "=== $h"
+  if ! sftp -q -b - "$h" >/dev/null <<EOT
+-mkdir $D
+put $HERE/bin/host-remote.sh $D/host-remote.sh
+put $ED_PUB $D/ca.pub
+put $HY_PUB $D/hybrid.pub
+put $KRL $D/revoked.krl
+EOT
+  then echo "!!! $h: upload failed"; fail+=("$h"); continue; fi
+
+  ssh -t "$h" sh $D/host-remote.sh "$CA_NAME"; rc=$?
+
+  sftp -q -b - "$h" >/dev/null 2>&1 <<EOT
+-rm $D/host-remote.sh
+-rm $D/ca.pub
+-rm $D/hybrid.pub
+-rm $D/revoked.krl
+-rmdir $D
+EOT
+  if [ $rc -ne 0 ]; then echo "!!! $h: install FAILED (rc=$rc)"; fail+=("$h"); continue; fi
+  if ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$h" true 2>/dev/null; then
+    echo "    re-login check: ok"
+  else
+    echo "!!! $h: re-login check FAILED - keep your current session open and investigate"; fail+=("$h")
+  fi
+done
+[ ${#fail[@]} -eq 0 ] && echo "All done." || { echo "Failed: ${fail[*]}"; exit 1; }

@@ -1,0 +1,18 @@
+# Copy to ca.conf and edit BEFORE running bin/ca-init.
+# The *_IDENTITY / HYBRID_* values are part of the key derivation: once hosts
+# trust your CA, never change them (and write them down next to your seed backup).
+
+# Ed25519 CA: trezor-agent identity (SLIP-0013).
+ED25519_IDENTITY="ssh://my-ssh-ca"
+
+# Hybrid ML-DSA-44+Ed25519 CA (SLIP-0011 CipherKeyValue + HKDF). LABEL is shown on the device.
+HYBRID_LABEL="My SSH CA hybrid v1"
+HYBRID_HKDF_PREFIX="my-ssh-ca/v1"
+HYBRID_PATH="m/10016'/0'"
+
+# Name used for files on hosts: /etc/ssh/<CA_NAME>.pub and /etc/ssh/<CA_NAME>.krl
+CA_NAME="my-ssh-ca"
+
+# Defaults for bin/ca-sign
+DEFAULT_PRINCIPALS="$USER"
+DEFAULT_VALIDITY="+52w"

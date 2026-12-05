@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Check the connected Trezor derives the CA keys in ca/ (e.g. after restoring the seed). Signs nothing.
+#   ca-verify       Ed25519 CA only (no confirmation needed)
+#   ca-verify -H    also the hybrid CA (confirm the label on the device)
+set -euo pipefail
+. "$(dirname "$0")/../lib/common.sh"
+chk() { local want; want=$(awk '{print $1, $2}' "$1")
+  echo "$(ssh-keygen -lf "$1" | awk '{print $2, $NF}')"
+  [ -n "$2" ] || { echo "  could not derive a key - is the Trezor connected and unlocked?"; exit 1; }
+  [ "$want" = "$2" ] && echo "  MATCH" || { echo "  MISMATCH (derived: ${2:0:60}...)"; exit 1; }; }
+[ -f "$ED_PUB" ] || { echo "no CA in $CA_DIR - run bin/ca-init first" >&2; exit 1; }
+chk "$ED_PUB" "$(ed_derive)"
+[ "${1:-}" = -H ] && chk "$HY_PUB" "$(hybrid pubkey | awk '{print $1, $2}')"
+exit 0

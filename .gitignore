@@ -1,0 +1,14 @@
+# Your instance: keep out of the tool repo
+ca.conf
+ca/
+hosts.txt
+# Never commit private keys or certs
+id_*
+!id_*.pub
+*_key
+*.pem
+*.key
+*-cert.pub
+*.so
+__pycache__/
+*.pyc
