@@ -16,3 +16,9 @@ CA_NAME="my-ssh-ca"
 # Defaults for bin/ca-sign
 DEFAULT_PRINCIPALS="$USER"
 DEFAULT_VALIDITY="+52w"
+
+# Optional: clean up an older/differently named install on hosts. Blocks starting with these
+# exact marker lines are removed from sshd_config; these files (must be under /etc/ssh/) are
+# deleted after the new config passes sshd -t.
+# LEGACY_MARKERS=("# Old SSH CA block marker")
+# LEGACY_FILES=(/etc/ssh/old-ca.krl)

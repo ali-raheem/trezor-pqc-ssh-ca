@@ -9,7 +9,10 @@ HYBRID_PATH=${HYBRID_PATH:-"m/10016'/0'"}
 DEFAULT_PRINCIPALS=${DEFAULT_PRINCIPALS:-$USER}
 DEFAULT_VALIDITY=${DEFAULT_VALIDITY:-+52w}
 
-CA_DIR=${CA_DIR:-$HERE/ca}
+# Instance data lives next to ca.conf (so a private repo can hold it, with this repo as a submodule)
+INSTANCE=$(cd "$(dirname "$CONF")" && pwd)
+CA_DIR=${CA_DIR:-$INSTANCE/ca}
+HOSTS_FILE=${HOSTS_FILE:-$INSTANCE/hosts.txt}
 ED_PUB=$CA_DIR/ed25519-ca.pub
 HY_PUB=$CA_DIR/hybrid-ca.pub
 KRL=$CA_DIR/revoked.krl

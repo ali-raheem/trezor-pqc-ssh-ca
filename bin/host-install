@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install / update CA trust (+ revocation list) on hosts.
 #
-#   host-install [host ...]        (default: every host in hosts.txt, one per line)
+#   host-install [host ...]        (default: every host in hosts.txt next to ca.conf)
 #
 # Per host (any ~/.ssh/config alias): uploads bin/host-remote.sh and the CA/KRL files with
 # sftp (works whatever the login shell: sh, ksh, csh, nushell...), runs it with
@@ -11,7 +11,12 @@
 set -uo pipefail
 . "$(dirname "$0")/../lib/common.sh"
 D=.trezor-pqc-ssh-ca-install
-if [ $# -gt 0 ]; then hosts=("$@"); else mapfile -t hosts < <(grep -v '^\s*#' "$HERE/hosts.txt" | grep .); fi
+if [ $# -gt 0 ]; then hosts=("$@"); else mapfile -t hosts < <(grep -v '^\s*#' "$HOSTS_FILE" | grep .); fi
+
+# Optional cleanup of an older install (see LEGACY_* in ca.conf.example)
+LEG=$(mktemp); trap 'rm -f "$LEG"' EXIT
+for m in "${LEGACY_MARKERS[@]:-}"; do [ -n "$m" ] && printf 'mark: %s\n' "$m"; done >> "$LEG"
+for f in "${LEGACY_FILES[@]:-}";   do [ -n "$f" ] && printf 'file: %s\n' "$f"; done >> "$LEG"
 
 fail=()
 for h in "${hosts[@]}"; do
@@ -22,6 +27,7 @@ put $HERE/bin/host-remote.sh $D/host-remote.sh
 put $ED_PUB $D/ca.pub
 put $HY_PUB $D/hybrid.pub
 put $KRL $D/revoked.krl
+put $LEG $D/legacy
 EOT
   then echo "!!! $h: upload failed"; fail+=("$h"); continue; fi
 
@@ -32,6 +38,7 @@ EOT
 -rm $D/ca.pub
 -rm $D/hybrid.pub
 -rm $D/revoked.krl
+-rm $D/legacy
 -rmdir $D
 EOT
   if [ $rc -ne 0 ]; then echo "!!! $h: install FAILED (rc=$rc)"; fail+=("$h"); continue; fi

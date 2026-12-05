@@ -13,6 +13,9 @@
 #   TrustedUserCAKeys/RevokedKeys/CASignatureAlgorithms as a managed block: an
 #     sshd_config.d drop-in if that is included, else at the TOP of sshd_config
 #     (appending could land inside a Match block); rewritten on every run.
+# Optional ./legacy (from LEGACY_MARKERS / LEGACY_FILES in ca.conf) describes an older
+# install: lines "mark: <marker line>" are stripped from sshd_config like our own block,
+# lines "file: /etc/ssh/..." are deleted once the new config has passed sshd -t.
 # Validates with sshd -t (rolls back on failure), then reloads sshd.
 # ADDITIVE ONLY: authorized_keys keep working.
 set -eu
@@ -37,13 +40,18 @@ DROPIN=/etc/ssh/sshd_config.d/10-$NAME.conf
 CAFILE=/etc/ssh/$NAME.pub
 KRLFILE=/etc/ssh/$NAME.krl
 
-# Print sshd_config without our managed block (marker + its directives + one blank line)
+# Markers of blocks we own: ours + any legacy ones
+MARKS=$(mktemp); trap 'rm -f "$MARKS"' EXIT
+{ echo "$MARK"; [ -f "$DIR/legacy" ] && sed -n 's/^mark: //p' "$DIR/legacy"; true; } > "$MARKS"
+
+# Print a config file without managed blocks (marker + its directives + one blank line)
 strip_block() {
-  "$AWK" -v m="$MARK" '
-    $0 == m { skip = 1; next }
+  "$AWK" '
+    FNR == NR { m[$0] = 1; next }
+    ($0 in m) { skip = 1; next }
     skip && /^(TrustedUserCAKeys|RevokedKeys|CASignatureAlgorithms)[ \t]/ { next }
     skip && /^[ \t]*$/ { skip = 0; next }
-    { skip = 0; print }' "$1"
+    { skip = 0; print }' "$MARKS" "$1"
 }
 
 # 1. Hybrid CA support. Test the algorithm name itself (sshd rejects unknown
@@ -84,15 +92,20 @@ RevokedKeys $KRLFILE"
 $CASIG"
 [ -n "$CASIG" ] && HY="$HY (added '$CASIG')"
 
+cp -p "$CFG" "$CFG.$NAME-prev"                 # state before this run, for rollback
+[ -f "$DROPIN" ] && cp -p "$DROPIN" "$DROPIN.prev"
 if grep -qiE '^[ \t]*Include[ \t]+/etc/ssh/sshd_config.d/\*\.conf' "$CFG"; then
   MODE=dropin
-  [ -f "$DROPIN" ] && cp -p "$DROPIN" "$DROPIN.prev"
   printf '%s\n' "$CONF" > "$DROPIN"; chmod 644 "$DROPIN"
+  strip_block "$CFG" > "$CFG.new"               # drop any (legacy) block from the main file
+  if cmp -s "$CFG" "$CFG.new"; then rm -f "$CFG.new"; else
+    [ -f "$CFG.pre-$NAME" ] || cp -p "$CFG" "$CFG.pre-$NAME"
+    chmod 644 "$CFG.new"; mv "$CFG.new" "$CFG"
+  fi
   where=$DROPIN
 else
   MODE=top
   [ -f "$CFG.pre-$NAME" ] || cp -p "$CFG" "$CFG.pre-$NAME"   # pristine original, kept forever
-  cp -p "$CFG" "$CFG.$NAME-prev"                                       # state before this run
   { printf '%s\n\n' "$CONF"; strip_block "$CFG.$NAME-prev"; } > "$CFG.new"
   chmod 644 "$CFG.new"; mv "$CFG.new" "$CFG"
   where="top of $CFG (original: $CFG.pre-$NAME)"
@@ -100,12 +113,25 @@ fi
 
 if ! "$SSHD" -t; then
   echo "!!! sshd -t FAILED - rolling back config"
-  if [ $MODE = top ]; then cp -p "$CFG.$NAME-prev" "$CFG"
-  elif [ -f "$DROPIN.prev" ]; then cp -p "$DROPIN.prev" "$DROPIN"
-  else rm -f "$DROPIN"; fi
+  cp -p "$CFG.$NAME-prev" "$CFG"
+  if [ -f "$DROPIN.prev" ]; then cp -p "$DROPIN.prev" "$DROPIN"; elif [ $MODE = dropin ]; then rm -f "$DROPIN"; fi
+  rm -f "$DROPIN.prev"
   exit 1
 fi
 rm -f "$DROPIN.prev"
+
+# Legacy files: only plain paths under /etc/ssh/, never what we just installed
+if [ -f "$DIR/legacy" ]; then
+  sed -n 's/^file: //p' "$DIR/legacy" | while IFS= read -r f; do
+    case "$f" in
+      /etc/ssh/*..*|*[!A-Za-z0-9._/-]*) echo "skipped legacy path '$f' (unsafe)"; continue ;;
+      /etc/ssh/?*) ;;
+      *) echo "skipped legacy path '$f' (not under /etc/ssh/)"; continue ;;
+    esac
+    case "$f" in "$CFG"|"$CAFILE"|"$KRLFILE"|"$DROPIN"|"$CFG.pre-$NAME") echo "skipped legacy path '$f' (in use)"; continue ;; esac
+    if [ -e "$f" ]; then rm -f "$f"; echo "removed legacy $f"; fi
+  done
+fi
 eff=$("$SSHD" -T 2>/dev/null | grep -i '^trustedusercakeys' || true)
 case "$eff" in *"$CAFILE"*) ;; *) echo "WARNING: effective setting is '$eff' (something else wins)";; esac
 

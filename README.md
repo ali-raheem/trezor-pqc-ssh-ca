@@ -39,8 +39,17 @@ $EDITOR ca.conf
 bin/ca-init                  # derives both CA public keys into ca/ (confirm the label on the device)
 ```
 
-`ca.conf`, `ca/` and `hosts.txt` are git-ignored: they describe *your* instance. Keep them in a separate
-(private) repo or directory if you like. Point `CA_CONF` and `CA_DIR` at them.
+`ca.conf`, `ca/` and `hosts.txt` are git-ignored: they describe *your* instance. `ca/` and `hosts.txt` are
+looked for **next to `ca.conf`**. That lets you keep your instance in its own (private) repo and use this one
+as a submodule:
+
+```sh
+git submodule add https://github.com/ali-raheem/trezor-pqc-ssh-ca tool   # https: clonable without SSH keys
+CA_CONF=$PWD/ca.conf tool/bin/ca-sign ~/.ssh/id_ed25519.pub
+```
+
+The submodule pins an exact commit, so a later change to the tooling can't silently change how your keys
+are derived.
 
 ## Signing
 
@@ -75,6 +84,10 @@ OpenBSD, illumos and GNU/Hurd. It gets root via sudo, doas or su, and does the f
   `sshd_config.pre-<CA_NAME>`.
 - runs `sshd -t` and rolls back on failure. Then it reloads sshd (systemd, rcctl, rc.d, svcadm, service or HUP)
   and checks that you can still log in.
+
+To migrate from an older or differently named install, list its marker lines and files in `LEGACY_MARKERS`
+and `LEGACY_FILES` in `ca.conf`. Those blocks are stripped, and the files (only under `/etc/ssh/`) are deleted
+after the new config passes `sshd -t`.
 
 It is **additive**: `authorized_keys` keep working. Without an `AuthorizedPrincipalsFile`, a cert works for a
 login user only if that user is listed in its principals.
@@ -145,7 +158,7 @@ upgrading OpenSSH.
 | Test | Needs | Checks |
 |---|---|---|
 | `test/selftest.sh` | gcc, OpenSSH with `ssh-mldsa44-ed25519` | the hybrid key serializer matches ssh-keygen byte for byte |
-| `test/host-remote-sandbox.sh` | an sshd with `ssh-mldsa44-ed25519` (and optionally one without) | `host-remote.sh` against a throwaway `/etc/ssh`: fresh install, idempotent re-run, NetBSD-style defaults, an old sshd, admin overrides, drop-in, rollback, end-to-end cert login |
+| `test/host-remote-sandbox.sh` | an sshd with `ssh-mldsa44-ed25519` (and optionally one without) | `host-remote.sh` against a throwaway `/etc/ssh`: fresh install, idempotent re-run, NetBSD-style defaults, an old sshd, admin overrides, drop-in, rollback, legacy migration, end-to-end cert login |
 
 ## Security notes
 

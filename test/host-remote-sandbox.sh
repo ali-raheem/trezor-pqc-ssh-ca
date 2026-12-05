@@ -76,6 +76,39 @@ echo "F. broken config is rolled back"; mkcfg; echo "BogusOption yes" >> "$S/etc
 chk "fails" "grep -q 'sshd -t FAILED' $S/out"
 chk "config restored" "cmp -s $S/before $S/etc/sshd_config"
 
+# Legacy layout as left by an earlier, differently named installer
+OLD="# Old CA (managed by relay-install)"
+legacy() { printf 'mark: %s\nfile: %s\nfile: %s\nfile: %s\nfile: %s\n' "$OLD" "$S/etc/old-revoked.krl" \
+  "$S/etc/sshd_config.old-prev" "/etc/passwd" "$S/etc/../escape" > "$S/up/legacy"; }
+oldblock() { printf '%s\nTrustedUserCAKeys %s/etc/%s.pub\nRevokedKeys %s/etc/old-revoked.krl\nCASignatureAlgorithms +ssh-mldsa44-ed25519\n\n' "$OLD" "$S" $N "$S"; }
+
+echo "H. migrate legacy block at top of sshd_config"; mkcfg; cp "$S/up/revoked.krl" "$S/etc/old-revoked.krl"
+cp "$S/etc/sshd_config" "$S/etc/sshd_config.pre-$N"; touch "$S/etc/sshd_config.old-prev"
+{ oldblock; cat "$S/etc/sshd_config.pre-$N"; } > "$S/etc/sshd_config"; legacy; run sshd-netbsd
+chk "ok" "grep -q '^ok:' $S/out"
+chk "legacy block gone" "! grep -qF '$OLD' $S/etc/sshd_config"
+chk "new block at top" "head -1 $S/etc/sshd_config | grep -q 'managed by trezor-pqc-ssh-ca'"
+chk "exactly one TrustedUserCAKeys" "[ \$(grep -c '^TrustedUserCAKeys' $S/etc/sshd_config) = 1 ]"
+chk "exactly one CASignatureAlgorithms" "[ \$(grep -c '^CASignatureAlgorithms' $S/etc/sshd_config) = 1 ]"
+chk "body = original" "tail -n +6 $S/etc/sshd_config | cmp -s - $S/etc/sshd_config.pre-$N"
+chk "legacy KRL removed" "[ ! -e $S/etc/old-revoked.krl ]"
+chk "legacy prev removed" "[ ! -e $S/etc/sshd_config.old-prev ]"
+chk "unsafe paths refused" "grep -q \"skipped legacy path '/etc/passwd'\" $S/out && grep -q 'escape.*unsafe' $S/out"
+chk "effective RevokedKeys is new KRL" "eff sshd-netbsd revokedkeys | grep -q $N.krl"
+chk "/etc/passwd untouched" "[ -f /etc/passwd ]"
+cp "$S/etc/sshd_config" "$S/before"; run sshd-netbsd
+chk "re-run idempotent" "cmp -s $S/before $S/etc/sshd_config"
+
+echo "I. legacy block in main file, drop-in mode"; mkcfg; sed -i "1i Include $S/etc/sshd_config.d/*.conf" "$S/etc/sshd_config"
+cp "$S/etc/sshd_config" "$S/orig"; { oldblock; cat "$S/orig"; } > "$S/etc/sshd_config"; legacy; run sshd-netbsd
+chk "legacy block removed from main" "cmp -s $S/orig $S/etc/sshd_config"
+chk "drop-in has new block" "grep -q $N.krl $S/etc/sshd_config.d/10-$N.conf"
+
+echo "J. rollback also restores a stripped legacy block"; mkcfg; { oldblock; cat "$S/etc/sshd_config"; } > "$S/etc/sshd_config.x"
+mv "$S/etc/sshd_config.x" "$S/etc/sshd_config"; echo "BogusOption yes" >> "$S/etc/sshd_config"; cp "$S/etc/sshd_config" "$S/before"; legacy; run sshd-pq
+chk "fails and restores" "grep -q 'sshd -t FAILED' $S/out && cmp -s $S/before $S/etc/sshd_config"
+rm -f "$S/up/legacy"
+
 echo "G. end-to-end: hybrid-CA cert logs in (portable sshd)"; mkcfg; run sshd-pq
 ssh-keygen -q -t ed25519 -N '' -f "$S/u"; ssh-keygen -q -s "$S/hy" -I t -n "$(whoami)" -V +5m "$S/u.pub" 2>/dev/null
 "$S/sshd-pq" -E "$S/log" -o "PidFile=$S/pid" -o Port=2297 -o ListenAddress=127.0.0.1 \
