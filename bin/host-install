@@ -5,7 +5,7 @@
 #
 # Per host (any ~/.ssh/config alias): uploads bin/host-remote.sh and the CA/KRL files with
 # sftp (works whatever the login shell: sh, ksh, csh, nushell...), runs it with
-# `ssh -t host sh ...` (it gets root via sudo/doas/su, so you may be asked for a password),
+# `ssh -t host sh ...` (it gets root as set by ROOT_VIA / ROOT_VIA_HOST in ca.conf),
 # removes the upload, then checks you can still log in non-interactively.
 # See bin/host-remote.sh for exactly what changes. ADDITIVE ONLY.
 set -uo pipefail
@@ -31,7 +31,8 @@ put $LEG $D/legacy
 EOT
   then echo "!!! $h: upload failed"; fail+=("$h"); continue; fi
 
-  ssh -t "$h" sh $D/host-remote.sh "$CA_NAME"; rc=$?
+  via=${ROOT_VIA_HOST[$h]:-$ROOT_VIA}
+  ssh -t "$h" sh $D/host-remote.sh "$CA_NAME" "$via"; rc=$?
 
   timeout 60 sftp -q -o BatchMode=yes -b - "$h" >/dev/null 2>&1 <<EOT
 -rm $D/host-remote.sh

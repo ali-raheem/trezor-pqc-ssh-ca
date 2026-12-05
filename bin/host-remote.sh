@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs ON A HOST (uploaded by bin/host-install with ca.pub, hybrid.pub, revoked.krl).
-#   sh host-remote.sh <CA_NAME>
+#   sh host-remote.sh <CA_NAME> [su|sudo|doas|auto]    (how to become root; auto = sudo, doas, su)
 # POSIX sh only: tested on Linux, NetBSD, FreeBSD, OpenBSD, illumos, GNU/Hurd.
 #
 # Installs:
@@ -20,13 +20,20 @@
 # ADDITIVE ONLY: authorized_keys keep working.
 set -eu
 DIR=$(cd "$(dirname "$0")" && pwd)
-NAME=${1:?usage: host-remote.sh CA_NAME}
+NAME=${1:?usage: host-remote.sh CA_NAME [su|sudo|doas|auto]}
+VIA=${2:-auto}
 case "$NAME" in *[!A-Za-z0-9._-]*) echo "bad CA_NAME" >&2; exit 1;; esac
 
 if [ "$(id -u)" != 0 ]; then
-  if command -v sudo >/dev/null 2>&1; then exec sudo sh "$DIR/host-remote.sh" "$NAME"
-  elif command -v doas >/dev/null 2>&1; then exec doas sh "$DIR/host-remote.sh" "$NAME"
-  else echo "(root password for su)"; exec su root -c "sh '$DIR/host-remote.sh' '$NAME'"; fi
+  me="$DIR/host-remote.sh"
+  case "$VIA" in
+    su)   echo "(root password for su)"; exec su root -c "sh '$me' '$NAME' root" ;;
+    sudo) exec sudo sh "$me" "$NAME" root ;;
+    doas) exec doas sh "$me" "$NAME" root ;;
+    *) if command -v sudo >/dev/null 2>&1; then exec sudo sh "$me" "$NAME" root
+       elif command -v doas >/dev/null 2>&1; then exec doas sh "$me" "$NAME" root
+       else echo "(root password for su)"; exec su root -c "sh '$me' '$NAME' root"; fi ;;
+  esac
 fi
 
 CFG=/etc/ssh/sshd_config
@@ -60,7 +67,7 @@ strip_block() {
 CASIG=""
 if "$SSHD" -t -o "CASignatureAlgorithms=+$ALG" >/dev/null 2>&1; then
   if { strip_block "$CFG"; ls /etc/ssh/sshd_config.d/*.conf 2>/dev/null | grep -v "^$DROPIN\$" | xargs cat 2>/dev/null; } \
-       | grep -qiE '^[ \t]*CASignatureAlgorithms'; then
+       | grep -qiE '^[[:space:]]*CASignatureAlgorithms'; then
     if "$SSHD" -T 2>/dev/null | grep -i '^casignaturealgorithms' | grep -q "$ALG"; then
       HY="hybrid CA: yes"
     else
@@ -94,7 +101,7 @@ $CASIG"
 
 cp -p "$CFG" "$CFG.$NAME-prev"                 # state before this run, for rollback
 [ -f "$DROPIN" ] && cp -p "$DROPIN" "$DROPIN.prev"
-if grep -qiE '^[ \t]*Include[ \t]+/etc/ssh/sshd_config.d/\*\.conf' "$CFG"; then
+if grep -qiE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config.d/\*\.conf' "$CFG"; then
   MODE=dropin
   printf '%s\n' "$CONF" > "$DROPIN"; chmod 644 "$DROPIN"
   strip_block "$CFG" > "$CFG.new"               # drop any (legacy) block from the main file

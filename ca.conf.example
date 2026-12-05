@@ -13,6 +13,11 @@ HYBRID_PATH="m/10016'/0'"
 # Name used for files on hosts: /etc/ssh/<CA_NAME>.pub and /etc/ssh/<CA_NAME>.krl
 CA_NAME="my-ssh-ca"
 
+# How bin/host-install becomes root on a host: su, sudo, doas, or auto (sudo, then doas, then su)
+ROOT_VIA="auto"
+# Per-host overrides (keys are the names you pass to host-install / list in hosts.txt)
+# ROOT_VIA_HOST=([my-pi]=sudo [my-bsd]=doas)
+
 # Defaults for bin/ca-sign
 DEFAULT_PRINCIPALS="$USER"
 DEFAULT_VALIDITY="+52w"

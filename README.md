@@ -71,7 +71,7 @@ bin/host-install                  # every line of hosts.txt
 
 The CA files and `bin/host-remote.sh` go over sftp, and `ssh -t host sh …` runs the script. That works with
 any login shell (sh, ksh, csh, nushell). The script is POSIX `sh` and has been used on Linux, NetBSD, FreeBSD,
-OpenBSD, illumos and GNU/Hurd. It gets root via sudo, doas or su, and does the following:
+OpenBSD, illumos and GNU/Hurd. It becomes root as set by `ROOT_VIA` (su, sudo, doas, or auto), overridable per host with `ROOT_VIA_HOST`, and does the following:
 
 - writes `/etc/ssh/<CA_NAME>.pub` with the Ed25519 CA first. The hybrid CA is appended **last**, and only if
   `sshd -t -o CASignatureAlgorithms=+ssh-mldsa44-ed25519` passes. OpenSSH 10.2 was seen to stop matching a

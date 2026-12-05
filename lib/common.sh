@@ -2,8 +2,10 @@
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 CONF=${CA_CONF:-$HERE/ca.conf}
 [ -f "$CONF" ] || { echo "missing $CONF - copy ca.conf.example to ca.conf and edit it" >&2; exit 1; }
+declare -A ROOT_VIA_HOST=()
 # shellcheck disable=SC1090
 . "$CONF"
+ROOT_VIA=${ROOT_VIA:-auto}
 : "${ED25519_IDENTITY:?} ${HYBRID_LABEL:?} ${HYBRID_HKDF_PREFIX:?} ${CA_NAME:?}"
 HYBRID_PATH=${HYBRID_PATH:-"m/10016'/0'"}
 DEFAULT_PRINCIPALS=${DEFAULT_PRINCIPALS:-$USER}
