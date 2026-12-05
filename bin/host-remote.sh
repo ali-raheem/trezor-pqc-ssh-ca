@@ -118,7 +118,7 @@ if ! "$SSHD" -t; then
   rm -f "$DROPIN.prev"
   exit 1
 fi
-rm -f "$DROPIN.prev"
+rm -f "$DROPIN.prev" "$CFG.$NAME-prev"         # rollback copies; the pristine original stays in .pre-$NAME
 
 # Legacy files: only plain paths under /etc/ssh/, never what we just installed
 if [ -f "$DIR/legacy" ]; then

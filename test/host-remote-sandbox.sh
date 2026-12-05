@@ -50,6 +50,7 @@ chk "effective TrustedUserCAKeys" "eff sshd-netbsd trustedusercakeys | grep -q $
 chk "effective CA algs include mldsa" "eff sshd-netbsd casignaturealgorithms | grep -q ssh-mldsa44-ed25519"
 chk "Match block intact at end" "tail -1 $S/etc/sshd_config | grep -q X11Forwarding"
 chk "pristine backup" "! grep -q managed $S/etc/sshd_config.pre-$N"
+chk "no rollback copy left" "[ ! -e $S/etc/sshd_config.$N-prev ]"
 
 echo "B. re-run is idempotent"; cp "$S/etc/sshd_config" "$S/before"; run sshd-netbsd
 chk "config byte-identical" "cmp -s $S/before $S/etc/sshd_config"
